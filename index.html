@@ -1,0 +1,1506 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Κολυμβητήρια Ελλάδας — Διαδραστικός Χάρτης (Leaflet / OSM)</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <style>
+    :root {
+      --bg: #f4f7fa;
+      --panel: #ffffff;
+      --border: #dde3ea;
+      --text: #1b2430;
+      --muted: #5a6778;
+      --primary: #0b6efd;
+      --star: #f59f00;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title-group h1 {
+      margin: 0;
+      font-size: 1.05rem;
+    }
+    .title-group span {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    input[type="search"], select, button {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+      background: var(--panel);
+      color: var(--text);
+    }
+    input[type="search"] { min-width: 210px; }
+    button {
+      cursor: pointer;
+      font-weight: 500;
+    }
+    button:hover { background: #eef3f8; }
+    button.active-fav {
+      background: #fff8e6;
+      border-color: var(--star);
+    }
+    .main {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+    aside {
+      width: 390px;
+      max-width: 100%;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+    .stats-bar {
+      padding: 8px 14px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      background: #fafbfd;
+    }
+    .list {
+      overflow-y: auto;
+      flex: 1;
+      padding: 8px;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      background: #fff;
+      transition: border-color 0.15s;
+    }
+    .card:hover { border-color: var(--primary); }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .card-title {
+      font-weight: 600;
+      font-size: 0.92rem;
+      cursor: pointer;
+      color: var(--primary);
+    }
+    .star-btn {
+      border: none;
+      background: transparent;
+      font-size: 1.15rem;
+      padding: 0 4px;
+      color: #adb5bd;
+    }
+    .star-btn.starred { color: var(--star); }
+    .meta {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .notes {
+      font-size: 0.8rem;
+      margin-top: 6px;
+      color: #344054;
+    }
+    .card-links {
+      margin-top: 8px;
+      display: flex;
+      gap: 12px;
+      font-size: 0.8rem;
+    }
+    .card-links a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .card-links a:hover { text-decoration: underline; }
+    #map { flex: 1; height: 100%; }
+    @media (max-width: 820px) {
+      .main { flex-direction: column; }
+      aside { width: 100%; height: 45%; border-right: none; border-bottom: 1px solid var(--border); }
+      #map { height: 55%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-group">
+      <h1>Κολυμβητήρια Ελλάδας</h1>
+      <span id="subtitle">70 καταχωρήσεις από kolymvitiria_elladas.csv (αυτόνομο αρχείο)</span>
+    </div>
+    <div class="controls">
+      <input id="searchInput" type="search" placeholder="Αναζήτηση (όνομα, πόλη, σημειώσεις)..." />
+      <select id="regionFilter">
+        <option value="ALL">Όλες οι περιοχές</option>
+      </select>
+      <select id="subregionFilter">
+        <option value="ALL">Όλες οι υποπεριοχές</option>
+      </select>
+      <select id="categoryFilter">
+        <option value="ALL">Όλες οι κατηγορίες</option>
+      </select>
+      <button id="favToggleBtn" type="button" title="Εμφάνιση αγαπημένων">★ Αγαπημένα (<span id="favCount">0</span>)</button>
+      <button id="exportGeoJsonBtn" type="button">Εξαγωγή GeoJSON</button>
+      <button id="exportKmlBtn" type="button">Εξαγωγή KML</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <aside>
+      <div class="stats-bar" id="statsBar">Εμφανίζονται 0 από 70 εγγραφές</div>
+      <div class="list" id="resultsList"></div>
+    </aside>
+    <div id="map"></div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    const POOLS_DATA = [
+  {
+    "id": 1,
+    "name": "Δημοτικό Κολυμβητήριο Νάουσας",
+    "city": "Νάουσα",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Ημαθίας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://swimmingpool.naoussa.gr/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9D%CE%AC%CE%BF%CF%85%CF%83%CE%B1%CF%82%20%CE%9D%CE%AC%CE%BF%CF%85%CF%83%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Νάουσας",
+    "lat": 40.629,
+    "lon": 22.0725,
+    "exact_coords": true
+  },
+  {
+    "id": 2,
+    "name": "Pegasus Aqua Center",
+    "city": "Ελλάδα",
+    "region": "Λοιπές / Γενικές Αναφορές",
+    "subregion": "Λοιπές — Ελλάδα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "http://www.pegasusaquacenter.gr/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=Pegasus%20Aqua%20Center%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Αναφέρεται στο αρχείο",
+    "lat": 37.9838,
+    "lon": 23.7275,
+    "exact_coords": false
+  },
+  {
+    "id": 3,
+    "name": "Κολυμβητήριο Ναύτιλος Βέροιας",
+    "city": "Βέροια",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Ημαθίας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.facebook.com/profile.php?id=100063365911767",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9D%CE%B1%CF%8D%CF%84%CE%B9%CE%BB%CE%BF%CF%82%20%CE%92%CE%AD%CF%81%CE%BF%CE%B9%CE%B1%CF%82%20%CE%92%CE%AD%CF%81%CE%BF%CE%B9%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Βέροια",
+    "lat": 40.5244,
+    "lon": 22.2024,
+    "exact_coords": true
+  },
+  {
+    "id": 4,
+    "name": "Κολυμβητήριο Αλέξανδρος Κιλκίς",
+    "city": "Κιλκίς",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Κιλκίς",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://alexandrossportscenter.gr/swimming/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%91%CE%BB%CE%AD%CE%BE%CE%B1%CE%BD%CE%B4%CF%81%CE%BF%CF%82%20%CE%9A%CE%B9%CE%BB%CE%BA%CE%AF%CF%82%20%CE%9A%CE%B9%CE%BB%CE%BA%CE%AF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Κιλκίς",
+    "lat": 40.9937,
+    "lon": 22.8761,
+    "exact_coords": true
+  },
+  {
+    "id": 5,
+    "name": "Κολυμβητήριο Γουμένισσας - Εύρωπου",
+    "city": "Γουμένισσα / Εύρωπος",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Κιλκίς",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.goumenissa.eu/blog/?p=63152",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%93%CE%BF%CF%85%CE%BC%CE%AD%CE%BD%CE%B9%CF%83%CF%83%CE%B1%CF%82%20-%20%CE%95%CF%8D%CF%81%CF%89%CF%80%CE%BF%CF%85%20%CE%93%CE%BF%CF%85%CE%BC%CE%AD%CE%BD%CE%B9%CF%83%CF%83%CE%B1%20/%20%CE%95%CF%8D%CF%81%CF%89%CF%80%CE%BF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/MDL7dfj74vL4tk386",
+    "lat": 40.9467,
+    "lon": 22.4539,
+    "exact_coords": true
+  },
+  {
+    "id": 6,
+    "name": "Κολυμβητήριο Δράμας",
+    "city": "Δράμα",
+    "region": "Ανατολική Μακεδονία & Θράκη",
+    "subregion": "ΑΜΘ — Δράμα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%94%CF%81%CE%AC%CE%BC%CE%B1%CF%82%20%CE%94%CF%81%CE%AC%CE%BC%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/q1Ym7gLXGcccgzGR6",
+    "lat": 41.149,
+    "lon": 24.1476,
+    "exact_coords": true
+  },
+  {
+    "id": 7,
+    "name": "Δημοτικό Κολυμβητήριο Φερών",
+    "city": "Φέρες",
+    "region": "Ανατολική Μακεδονία & Θράκη",
+    "subregion": "ΑΜΘ — Φέρες",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://evrosonline.gr/kolymvitirio-feron-mia-oasi-drosia/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A6%CE%B5%CF%81%CF%8E%CE%BD%20%CE%A6%CE%AD%CF%81%CE%B5%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Φέρες Έβρου",
+    "lat": 40.8961,
+    "lon": 26.1744,
+    "exact_coords": true
+  },
+  {
+    "id": 8,
+    "name": "Δημοτικό Κολυμβητήριο Ωραιοκάστρου",
+    "city": "Ωραιόκαστρο",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Θεσσαλονίκης",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://oraiokastro.gr/anoigei-to-dimotiko-kolymvitirio-oraiokastrou-xekinisan-oi-engrafes/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A9%CF%81%CE%B1%CE%B9%CE%BF%CE%BA%CE%AC%CF%83%CF%84%CF%81%CE%BF%CF%85%20%CE%A9%CF%81%CE%B1%CE%B9%CF%8C%CE%BA%CE%B1%CF%83%CF%84%CF%81%CE%BF%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Ωραιοκάστρου",
+    "lat": 40.7289,
+    "lon": 22.9183,
+    "exact_coords": true
+  },
+  {
+    "id": 9,
+    "name": "Ποσειδώνιο Εθνικό Κολυμβητήριο",
+    "city": "Θεσσαλονίκη",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Θεσσαλονίκης",
+    "category": "Εθνικό Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.eakth.gr/egkatastaseis/xoroi-ethniko-kolymvitirio",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%A0%CE%BF%CF%83%CE%B5%CE%B9%CE%B4%CF%8E%CE%BD%CE%B9%CE%BF%20%CE%95%CE%B8%CE%BD%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%98%CE%B5%CF%83%CF%83%CE%B1%CE%BB%CE%BF%CE%BD%CE%AF%CE%BA%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "ΕΑΚΘ, Θεσσαλονίκη",
+    "lat": 40.6155,
+    "lon": 22.9597,
+    "exact_coords": true
+  },
+  {
+    "id": 10,
+    "name": "Κολυμβητήριο Χαλκηδόνος",
+    "city": "Χαλκηδόνα",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Θεσσαλονίκης",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.karatzova.com/2022/07/a.html",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A7%CE%B1%CE%BB%CE%BA%CE%B7%CE%B4%CF%8C%CE%BD%CE%BF%CF%82%20%CE%A7%CE%B1%CE%BB%CE%BA%CE%B7%CE%B4%CF%8C%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Χαλκηδόνος",
+    "lat": 40.7336,
+    "lon": 22.5961,
+    "exact_coords": true
+  },
+  {
+    "id": 11,
+    "name": "Δημοτικό Κολυμβητήριο Καλαμαριάς",
+    "city": "Καλαμαριά",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Θεσσαλονίκης",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://kalamaria.gr/%CE%B1%CE%BD%CE%BF%CE%AF%CE%B3%CE%B5%CE%B9-%CF%84%CE%BF-%CE%B4%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C-%CE%BA%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF-%CE%BA%CE%B1%CE%BB/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%B1%CE%BB%CE%B1%CE%BC%CE%B1%CF%81%CE%B9%CE%AC%CF%82%20%CE%9A%CE%B1%CE%BB%CE%B1%CE%BC%CE%B1%CF%81%CE%B9%CE%AC%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Καλαμαριάς",
+    "lat": 40.5822,
+    "lon": 22.9486,
+    "exact_coords": true
+  },
+  {
+    "id": 12,
+    "name": "Δημοτικό Κολυμβητήριο Δήμου Παύλου Μελά",
+    "city": "Δήμος Παύλου Μελά",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Θεσσαλονίκης",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://pavlosmelas.gr/%CE%B4%CE%BF%CE%BC%CE%AD%CF%82-%CE%B4%CF%81%CE%AC%CF%83%CE%B5%CE%B9%CF%82/%CE%B1%CE%B8%CE%BB%CE%B7%CF%84%CE%B9%CF%83%CE%BC%CF%8C%CF%82/%CE%B1%CE%B8%CE%BB%CE%B7%CF%84%CE%B9%CE%BA%CE%AC-%CF%80%CF%81%CE%BF%CE%B3%CF%81%CE%AC%CE%BC%CE%BC%CE%B1%CF%84%CE%B1/%CE%BA%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%94%CE%AE%CE%BC%CE%BF%CF%85%20%CE%A0%CE%B1%CF%8D%CE%BB%CE%BF%CF%85%20%CE%9C%CE%B5%CE%BB%CE%AC%20%CE%94%CE%AE%CE%BC%CE%BF%CF%82%20%CE%A0%CE%B1%CF%8D%CE%BB%CE%BF%CF%85%20%CE%9C%CE%B5%CE%BB%CE%AC%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Παύλου Μελά",
+    "lat": 40.6744,
+    "lon": 22.905,
+    "exact_coords": true
+  },
+  {
+    "id": 13,
+    "name": "Δημοτικό Κολυμβητήριο Χαλκίδας",
+    "city": "Χαλκίδα",
+    "region": "Στερεά Ελλάδα",
+    "subregion": "Στερεά Ελλάδα — Χαλκίδα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://eviaportal.gr/anoigei-ksana-ananeomeno-kolymvitirio-chalkidas/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A7%CE%B1%CE%BB%CE%BA%CE%AF%CE%B4%CE%B1%CF%82%20%CE%A7%CE%B1%CE%BB%CE%BA%CE%AF%CE%B4%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Χαλκίδα",
+    "lat": 38.4631,
+    "lon": 23.5994,
+    "exact_coords": true
+  },
+  {
+    "id": 14,
+    "name": "Δημοτικό Ανοιχτό Κολυμβητήριο Λαμίας",
+    "city": "Λαμία",
+    "region": "Στερεά Ελλάδα",
+    "subregion": "Στερεά Ελλάδα — Λαμία",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.lamia.gr/basiki-selida/dimotiko-anoikto-kolymbitirio",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%91%CE%BD%CE%BF%CE%B9%CF%87%CF%84%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9B%CE%B1%CE%BC%CE%AF%CE%B1%CF%82%20%CE%9B%CE%B1%CE%BC%CE%AF%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Λαμιέων",
+    "lat": 38.8996,
+    "lon": 22.4342,
+    "exact_coords": true
+  },
+  {
+    "id": 15,
+    "name": "Κολυμβητήριο ΔΑΚ Αγρινίου",
+    "city": "Αγρίνιο",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Αγρίνιο",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://agriniovoice.gr/xekina-i-leitourgia-tou-kolimvitiriou-tou-dak-agriniou-orario-kai-dikaiologitika/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%94%CE%91%CE%9A%20%CE%91%CE%B3%CF%81%CE%B9%CE%BD%CE%AF%CE%BF%CF%85%20%CE%91%CE%B3%CF%81%CE%AF%CE%BD%CE%B9%CE%BF%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "ΔΑΚ Αγρινίου",
+    "lat": 38.6216,
+    "lon": 21.4081,
+    "exact_coords": true
+  },
+  {
+    "id": 16,
+    "name": "Κλειστό Κολυμβητήριο Καρπενησίου",
+    "city": "Καρπενήσι",
+    "region": "Στερεά Ελλάδα",
+    "subregion": "Στερεά Ελλάδα — Καρπενήσι",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://m.info-karpenisi.gr/m/gr/sports-culture/sports-arenas/klisto-kolomvitirio-sto-karpenisi.html",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BB%CE%B5%CE%B9%CF%83%CF%84%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%B1%CF%81%CF%80%CE%B5%CE%BD%CE%B7%CF%83%CE%AF%CE%BF%CF%85%20%CE%9A%CE%B1%CF%81%CF%80%CE%B5%CE%BD%CE%AE%CF%83%CE%B9%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Καρπενήσι",
+    "lat": 38.9144,
+    "lon": 21.7922,
+    "exact_coords": true
+  },
+  {
+    "id": 17,
+    "name": "Δημοτικό Κολυμβητήριο Βόλου «Ιάσων Ζηργάνος»",
+    "city": "Βόλος",
+    "region": "Θεσσαλία",
+    "subregion": "Θεσσαλία — Βόλος",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://doepap.gr/building/dimotiko-kolymvitirio-volou-iason-zirganos/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%92%CF%8C%CE%BB%CE%BF%CF%85%20%C2%AB%CE%99%CE%AC%CF%83%CF%89%CE%BD%20%CE%96%CE%B7%CF%81%CE%B3%CE%AC%CE%BD%CE%BF%CF%82%C2%BB%20%CE%92%CF%8C%CE%BB%CE%BF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Βόλος — https://swimclub.gr/egkatastaseis/",
+    "lat": 39.3666,
+    "lon": 22.9474,
+    "exact_coords": true
+  },
+  {
+    "id": 18,
+    "name": "Κολυμβητήριο Γρεβενών",
+    "city": "Γρεβενά",
+    "region": "Δυτική Μακεδονία",
+    "subregion": "Δυτική Μακεδονία — Γρεβενά",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://el-gr.facebook.com/kolimvitiriogrebenon/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%93%CF%81%CE%B5%CE%B2%CE%B5%CE%BD%CF%8E%CE%BD%20%CE%93%CF%81%CE%B5%CE%B2%CE%B5%CE%BD%CE%AC%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Γρεβενά",
+    "lat": 40.0833,
+    "lon": 21.4333,
+    "exact_coords": true
+  },
+  {
+    "id": 19,
+    "name": "Κολυμβητήριο ΔΑΚ Κοζάνης & Λιάπειο",
+    "city": "Κοζάνη",
+    "region": "Δυτική Μακεδονία",
+    "subregion": "Δυτική Μακεδονία — Κοζάνη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.kekozanis.gr/pool/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%94%CE%91%CE%9A%20%CE%9A%CE%BF%CE%B6%CE%AC%CE%BD%CE%B7%CF%82%20%26%20%CE%9B%CE%B9%CE%AC%CF%80%CE%B5%CE%B9%CE%BF%20%CE%9A%CE%BF%CE%B6%CE%AC%CE%BD%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/YJNZmHnqcqZw8avZ8",
+    "lat": 40.3006,
+    "lon": 21.7889,
+    "exact_coords": true
+  },
+  {
+    "id": 20,
+    "name": "Δημοτικό Κολυμβητήριο Άρτας",
+    "city": "Άρτα",
+    "region": "Ήπειρος",
+    "subregion": "Ήπειρος — Άρτα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "http://www.artagoal.gr/content/anavathmistike-kai-dothike-se-hrisi-dimotiko-kolymvitirio-artas-vid",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%86%CF%81%CF%84%CE%B1%CF%82%20%CE%86%CF%81%CF%84%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Άρτα",
+    "lat": 39.1606,
+    "lon": 20.9853,
+    "exact_coords": true
+  },
+  {
+    "id": 21,
+    "name": "Κολυμβητήριο Πρέβεζας",
+    "city": "Πρέβεζα",
+    "region": "Ήπειρος",
+    "subregion": "Ήπειρος — Πρέβεζα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A0%CF%81%CE%AD%CE%B2%CE%B5%CE%B6%CE%B1%CF%82%20%CE%A0%CF%81%CE%AD%CE%B2%CE%B5%CE%B6%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/rveSgZuCcroR8ZWH8",
+    "lat": 38.9593,
+    "lon": 20.7517,
+    "exact_coords": true
+  },
+  {
+    "id": 22,
+    "name": "Κολυμβητήριο Φλώρινας",
+    "city": "Φλώρινα",
+    "region": "Δυτική Μακεδονία",
+    "subregion": "Δυτική Μακεδονία — Φλώρινα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A6%CE%BB%CF%8E%CF%81%CE%B9%CE%BD%CE%B1%CF%82%20%CE%A6%CE%BB%CF%8E%CF%81%CE%B9%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Αναφέρεται στο αρχείο",
+    "lat": 40.782,
+    "lon": 21.4098,
+    "exact_coords": true
+  },
+  {
+    "id": 23,
+    "name": "Δημοτικό Κολυμβητήριο Συκιών",
+    "city": "Συκιές",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Θεσσαλονίκης",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.makthes.gr/anoixe-ananeomeno-to-dimotiko-kolymvitirio-stis-sykies-fot-567425",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A3%CF%85%CE%BA%CE%B9%CF%8E%CE%BD%20%CE%A3%CF%85%CE%BA%CE%B9%CE%AD%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Συκιές Θεσσαλονίκης",
+    "lat": 40.6544,
+    "lon": 22.9547,
+    "exact_coords": true
+  },
+  {
+    "id": 24,
+    "name": "Δημοτικό Κολυμβητήριο Έδεσσας",
+    "city": "Έδεσσα",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Πέλλας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "http://www.edessacity.gr/athletics/edessa-sports-swimming-pool/index.htm",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%88%CE%B4%CE%B5%CF%83%CF%83%CE%B1%CF%82%20%CE%88%CE%B4%CE%B5%CF%83%CF%83%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Έδεσσας",
+    "lat": 40.8,
+    "lon": 22.0481,
+    "exact_coords": true
+  },
+  {
+    "id": 25,
+    "name": "Κολυμβητήριο Γιαννιτσών",
+    "city": "Γιαννιτσά",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Πέλλας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://el-gr.facebook.com/GiannitsaSwimmingClub/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%93%CE%B9%CE%B1%CE%BD%CE%BD%CE%B9%CF%84%CF%83%CF%8E%CE%BD%20%CE%93%CE%B9%CE%B1%CE%BD%CE%BD%CE%B9%CF%84%CF%83%CE%AC%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Γιαννιτσά — https://giannitsaaquaphysio.gr/",
+    "lat": 40.7931,
+    "lon": 22.2456,
+    "exact_coords": true
+  },
+  {
+    "id": 26,
+    "name": "Κολυμβητήριο Σερρών",
+    "city": "Σέρρες",
+    "region": "Λοιπές / Γενικές Αναφορές",
+    "subregion": "Λοιπές — Σέρρες",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://el-gr.facebook.com/ofkserrwn2014/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A3%CE%B5%CF%81%CF%81%CF%8E%CE%BD%20%CE%A3%CE%AD%CF%81%CF%81%CE%B5%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Σέρρες",
+    "lat": 41.085,
+    "lon": 23.5475,
+    "exact_coords": true
+  },
+  {
+    "id": 27,
+    "name": "Δημοτικό Κολυμβητήριο Νέας Πολιτείας & ΕΑΚ Λάρισας",
+    "city": "Λάρισα",
+    "region": "Θεσσαλία",
+    "subregion": "Θεσσαλία — Λάρισα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.larissa-dimos.gr/el/enimerosi/deltia-tupou/9451-antidimarxia-athlitismou-enarksi-mathimaton-kolymvisis-sto-dimotiko-kolymvitirio-neas-politeias",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9D%CE%AD%CE%B1%CF%82%20%CE%A0%CE%BF%CE%BB%CE%B9%CF%84%CE%B5%CE%AF%CE%B1%CF%82%20%26%20%CE%95%CE%91%CE%9A%20%CE%9B%CE%AC%CF%81%CE%B9%CF%83%CE%B1%CF%82%20%CE%9B%CE%AC%CF%81%CE%B9%CF%83%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Λάρισα — https://www.eaklarisas.gr/",
+    "lat": 39.639,
+    "lon": 22.4191,
+    "exact_coords": true
+  },
+  {
+    "id": 28,
+    "name": "Κολυμβητήριο Λιβαδειάς",
+    "city": "Λιβαδειά",
+    "region": "Στερεά Ελλάδα",
+    "subregion": "Στερεά Ελλάδα — Λιβαδειά",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://permissos.gr/2022/04/14/sports/permissosgmail-com/%CE%B5%CF%80%CE%B1%CE%BD%CE%B1%CE%BB%CE%B5%CE%B9%CF%84%CE%BF%CF%85%CF%81%CE%B3%CE%B5%CE%AF-%CF%84%CE%BF-%CE%BA%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF-%CF%83%CF%84%CE%B7/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9B%CE%B9%CE%B2%CE%B1%CE%B4%CE%B5%CE%B9%CE%AC%CF%82%20%CE%9B%CE%B9%CE%B2%CE%B1%CE%B4%CE%B5%CE%B9%CE%AC%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Λιβαδειά",
+    "lat": 38.4361,
+    "lon": 22.8722,
+    "exact_coords": true
+  },
+  {
+    "id": 29,
+    "name": "Κολυμβητήριο Άργους",
+    "city": "Άργος",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Άργος",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.kolimvitirioargous.gr/index.php/en/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%86%CF%81%CE%B3%CE%BF%CF%85%CF%82%20%CE%86%CF%81%CE%B3%CE%BF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Άργος",
+    "lat": 37.6333,
+    "lon": 22.7333,
+    "exact_coords": true
+  },
+  {
+    "id": 30,
+    "name": "Κολυμβητήριο Ναυπλίου",
+    "city": "Ναύπλιο",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Ναύπλιο",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://m.facebook.com/kolimvitirionafpliou/?locale2=el_GR",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9D%CE%B1%CF%85%CF%80%CE%BB%CE%AF%CE%BF%CF%85%20%CE%9D%CE%B1%CF%8D%CF%80%CE%BB%CE%B9%CE%BF%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Ναύπλιο",
+    "lat": 37.5673,
+    "lon": 22.8016,
+    "exact_coords": true
+  },
+  {
+    "id": 31,
+    "name": "Κολυμβητήριο Τρίπολης",
+    "city": "Τρίπολη",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Τρίπολη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.ertnews.gr/perifereiakoi-stathmoi/tripoli-ti-deftera-anigi-to-kolimvitirio-tripolis/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A4%CF%81%CE%AF%CF%80%CE%BF%CE%BB%CE%B7%CF%82%20%CE%A4%CF%81%CE%AF%CF%80%CE%BF%CE%BB%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Τρίπολη",
+    "lat": 37.5089,
+    "lon": 22.3794,
+    "exact_coords": true
+  },
+  {
+    "id": 32,
+    "name": "Κολυμβητήριο Σπάρτης",
+    "city": "Σπάρτη",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Σπάρτη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.apela.gr/article/139911/kolumbitirio-spartis-pote-xekinoun-oi-eggrafes-gia-ta-mathimata-kolumbisis",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A3%CF%80%CE%AC%CF%81%CF%84%CE%B7%CF%82%20%CE%A3%CF%80%CE%AC%CF%81%CF%84%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Σπάρτη",
+    "lat": 37.0739,
+    "lon": 22.4297,
+    "exact_coords": true
+  },
+  {
+    "id": 33,
+    "name": "Κολυμβητήριο Κορίνθου",
+    "city": "Κόρινθος",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Κόρινθος",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.korinthos.gr/%CF%83%CE%B5-%CF%87%CF%81%CE%AE%CF%83%CE%B7-400-%CE%BC%CE%B9%CE%BA%CF%81%CF%8E%CE%BD-%CE%BA%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CF%8E%CE%BD-%CE%B1%CF%80%CF%8C-%CF%87%CE%B8%CE%B5%CF%82-%CE%B7/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%BF%CF%81%CE%AF%CE%BD%CE%B8%CE%BF%CF%85%20%CE%9A%CF%8C%CF%81%CE%B9%CE%BD%CE%B8%CE%BF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Κορινθίων",
+    "lat": 37.9386,
+    "lon": 22.9322,
+    "exact_coords": true
+  },
+  {
+    "id": 34,
+    "name": "Δημοτικό Κολυμβητήριο Λουτρακίου",
+    "city": "Λουτράκι",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Λουτράκι",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.visitloutraki.com/el/commercial/dimotiko-kolymvitirio-loytrakioy",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9B%CE%BF%CF%85%CF%84%CF%81%CE%B1%CE%BA%CE%AF%CE%BF%CF%85%20%CE%9B%CE%BF%CF%85%CF%84%CF%81%CE%AC%CE%BA%CE%B9%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Λουτράκι",
+    "lat": 37.9756,
+    "lon": 22.9781,
+    "exact_coords": true
+  },
+  {
+    "id": 35,
+    "name": "Ιλίσιο Κολυμβητήριο Ζωγράφου",
+    "city": "Ζωγράφου / Αθήνα",
+    "region": "Αττική",
+    "subregion": "Αττική — Κεντρικός / Ανατολικός Τομέας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://amarysia.gr/zwgrafou/%CE%B5%CF%80%CE%B1%CE%BD%CE%B5%CE%BA%CE%BA%CE%AF%CE%BD%CE%B7%CF%83%CE%B7-%CE%BB%CE%B5%CE%B9%CF%84%CE%BF%CF%85%CF%81%CE%B3%CE%AF%CE%B1%CF%82-%CE%B3%CE%B9%CE%B1-%CF%84%CE%BF-%CE%B9%CE%BB%CE%AF%CF%83",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%99%CE%BB%CE%AF%CF%83%CE%B9%CE%BF%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%96%CF%89%CE%B3%CF%81%CE%AC%CF%86%CE%BF%CF%85%20%CE%96%CF%89%CE%B3%CF%81%CE%AC%CF%86%CE%BF%CF%85%20/%20%CE%91%CE%B8%CE%AE%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Ζωγράφου",
+    "lat": 37.9756,
+    "lon": 23.7706,
+    "exact_coords": true
+  },
+  {
+    "id": 36,
+    "name": "Ανοιχτό Κολυμβητήριο Νέας Μάκρης",
+    "city": "Νέα Μάκρη",
+    "region": "Αττική",
+    "subregion": "Αττική — Ανατολική Αττική",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://kedmarathon.gr/athlitismos/anoixto-kolimvitirio-neas-makris/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%91%CE%BD%CE%BF%CE%B9%CF%87%CF%84%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9D%CE%AD%CE%B1%CF%82%20%CE%9C%CE%AC%CE%BA%CF%81%CE%B7%CF%82%20%CE%9D%CE%AD%CE%B1%20%CE%9C%CE%AC%CE%BA%CF%81%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Νέα Μάκρη",
+    "lat": 38.2672,
+    "lon": 23.9806,
+    "exact_coords": true
+  },
+  {
+    "id": 37,
+    "name": "Κολυμβητήριο Καλαμάτας",
+    "city": "Καλαμάτα",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Καλαμάτα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://nok.gr/eggrafes-ores-tmimaton/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%B1%CE%BB%CE%B1%CE%BC%CE%AC%CF%84%CE%B1%CF%82%20%CE%9A%CE%B1%CE%BB%CE%B1%CE%BC%CE%AC%CF%84%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Καλαμάτα — Ναυτικός Όμιλος Καλαμάτας",
+    "lat": 37.0389,
+    "lon": 22.1142,
+    "exact_coords": true
+  },
+  {
+    "id": 38,
+    "name": "Κολυμβητήριο Πύργου",
+    "city": "Πύργος",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Πύργος",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.facebook.com/NOPyrgou/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A0%CF%8D%CF%81%CE%B3%CE%BF%CF%85%20%CE%A0%CF%8D%CF%81%CE%B3%CE%BF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Πύργος Ηλείας",
+    "lat": 37.6689,
+    "lon": 21.4419,
+    "exact_coords": true
+  },
+  {
+    "id": 39,
+    "name": "Κολυμβητήριο Αμαλιάδας",
+    "city": "Αμαλιάδα",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Αμαλιάδα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "http://kolimvitirio.dimosilidas.gr/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%91%CE%BC%CE%B1%CE%BB%CE%B9%CE%AC%CE%B4%CE%B1%CF%82%20%CE%91%CE%BC%CE%B1%CE%BB%CE%B9%CE%AC%CE%B4%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Ήλιδας",
+    "lat": 37.7969,
+    "lon": 21.3522,
+    "exact_coords": true
+  },
+  {
+    "id": 40,
+    "name": "Κλειστό Κολυμβητήριο Καβάλας",
+    "city": "Καβάλα",
+    "region": "Ανατολική Μακεδονία & Θράκη",
+    "subregion": "ΑΜΘ — Καβάλα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.kavalanews.gr/18019-dimos-kavalas-etsi-leitoyrgei-kleisto-kolymvitirio.html",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BB%CE%B5%CE%B9%CF%83%CF%84%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%B1%CE%B2%CE%AC%CE%BB%CE%B1%CF%82%20%CE%9A%CE%B1%CE%B2%CE%AC%CE%BB%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Καβάλα",
+    "lat": 40.9396,
+    "lon": 24.4061,
+    "exact_coords": true
+  },
+  {
+    "id": 41,
+    "name": "Κολυμβητήριο Κομοτηνής",
+    "city": "Κομοτηνή",
+    "region": "Ανατολική Μακεδονία & Θράκη",
+    "subregion": "ΑΜΘ — Κομοτηνή",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.paratiritis-news.gr/news/afxanontai-oi-ores-chrisis-tou-panepistimiakou-kolymvitiriou-apo-to-dimo-komotinis/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%BF%CE%BC%CE%BF%CF%84%CE%B7%CE%BD%CE%AE%CF%82%20%CE%9A%CE%BF%CE%BC%CE%BF%CF%84%CE%B7%CE%BD%CE%AE%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Κομοτηνή",
+    "lat": 41.1176,
+    "lon": 25.4041,
+    "exact_coords": true
+  },
+  {
+    "id": 42,
+    "name": "Δημοτικό Κολυμβητήριο Ξάνθης",
+    "city": "Ξάνθη",
+    "region": "Ανατολική Μακεδονία & Θράκη",
+    "subregion": "ΑΜΘ — Ξάνθη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.cityofxanthi.gr/enimerosi/nea/press/26178-%CE%AD%CE%BD%CE%B1%CF%81%CE%BE%CE%B7-%CE%B5%CE%B3%CE%B3%CF%81%CE%B1%CF%86%CF%8E%CE%BD-%CF%87%CF%81%CE%AE%CF%83%CE%B7%CF%82-%CE%B4%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CE%BF%CF%8D-%CE%BA%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%B7%CF%81%CE%AF%CE%BF%CF%85",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9E%CE%AC%CE%BD%CE%B8%CE%B7%CF%82%20%CE%9E%CE%AC%CE%BD%CE%B8%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Ξάνθης",
+    "lat": 41.1349,
+    "lon": 24.888,
+    "exact_coords": true
+  },
+  {
+    "id": 43,
+    "name": "Κολυμβητήριο Αλεξανδρούπολης",
+    "city": "Αλεξανδρούπολη",
+    "region": "Ανατολική Μακεδονία & Θράκη",
+    "subregion": "ΑΜΘ — Αλεξανδρούπολη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%91%CE%BB%CE%B5%CE%BE%CE%B1%CE%BD%CE%B4%CF%81%CE%BF%CF%8D%CF%80%CE%BF%CE%BB%CE%B7%CF%82%20%CE%91%CE%BB%CE%B5%CE%BE%CE%B1%CE%BD%CE%B4%CF%81%CE%BF%CF%8D%CF%80%CE%BF%CE%BB%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Αλεξανδρούπολη",
+    "lat": 40.8476,
+    "lon": 25.8743,
+    "exact_coords": true
+  },
+  {
+    "id": 44,
+    "name": "Κολυμβητήριο Κατερίνης",
+    "city": "Κατερίνη",
+    "region": "Λοιπές / Γενικές Αναφορές",
+    "subregion": "Λοιπές — Κατερίνη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%B1%CF%84%CE%B5%CF%81%CE%AF%CE%BD%CE%B7%CF%82%20%CE%9A%CE%B1%CF%84%CE%B5%CF%81%CE%AF%CE%BD%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/r99GACq5NF5KngB79",
+    "lat": 40.2696,
+    "lon": 22.5061,
+    "exact_coords": true
+  },
+  {
+    "id": 45,
+    "name": "Κολυμβητήριο Ζερβοχωρίου",
+    "city": "Ζερβοχώρι",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Χαλκιδικής",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%96%CE%B5%CF%81%CE%B2%CE%BF%CF%87%CF%89%CF%81%CE%AF%CE%BF%CF%85%20%CE%96%CE%B5%CF%81%CE%B2%CE%BF%CF%87%CF%8E%CF%81%CE%B9%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/mJPZ8xE1ZX4o99cj6",
+    "lat": 40.4833,
+    "lon": 23.4333,
+    "exact_coords": true
+  },
+  {
+    "id": 46,
+    "name": "Κολυμβητήρια Ιωαννίνων",
+    "city": "Ιωάννινα",
+    "region": "Ήπειρος",
+    "subregion": "Ήπειρος — Ιωάννινα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%B1%20%CE%99%CF%89%CE%B1%CE%BD%CE%BD%CE%AF%CE%BD%CF%89%CE%BD%20%CE%99%CF%89%CE%AC%CE%BD%CE%BD%CE%B9%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/naWcD7qQJNcjSySv5",
+    "lat": 39.665,
+    "lon": 20.8537,
+    "exact_coords": true
+  },
+  {
+    "id": 47,
+    "name": "Κολυμβητήριο Κοζάνης",
+    "city": "Κοζάνη",
+    "region": "Δυτική Μακεδονία",
+    "subregion": "Δυτική Μακεδονία — Κοζάνη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%BF%CE%B6%CE%AC%CE%BD%CE%B7%CF%82%20%CE%9A%CE%BF%CE%B6%CE%AC%CE%BD%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/YJNZmHnqcqZw8avZ8",
+    "lat": 40.3,
+    "lon": 21.7833,
+    "exact_coords": true
+  },
+  {
+    "id": 48,
+    "name": "Κολυμβητήριο Πτολεμαΐδας",
+    "city": "Πτολεμαΐδα",
+    "region": "Δυτική Μακεδονία",
+    "subregion": "Δυτική Μακεδονία — Πτολεμαΐδα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A0%CF%84%CE%BF%CE%BB%CE%B5%CE%BC%CE%B1%CE%90%CE%B4%CE%B1%CF%82%20%CE%A0%CF%84%CE%BF%CE%BB%CE%B5%CE%BC%CE%B1%CE%90%CE%B4%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/oiapBiaDW9RyMiCE9",
+    "lat": 40.53,
+    "lon": 21.9467,
+    "exact_coords": true
+  },
+  {
+    "id": 49,
+    "name": "Κολυμβητήριο Καρδίτσας",
+    "city": "Καρδίτσα",
+    "region": "Θεσσαλία",
+    "subregion": "Θεσσαλία — Καρδίτσα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%B1%CF%81%CE%B4%CE%AF%CF%84%CF%83%CE%B1%CF%82%20%CE%9A%CE%B1%CF%81%CE%B4%CE%AF%CF%84%CF%83%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://goo.gl/maps/1kP7YtD9371rV5R77",
+    "lat": 39.3644,
+    "lon": 21.9214,
+    "exact_coords": true
+  },
+  {
+    "id": 50,
+    "name": "Δημοτικό Κολυμβητήριο Τρικάλων",
+    "city": "Τρίκαλα",
+    "region": "Θεσσαλία",
+    "subregion": "Θεσσαλία — Τρίκαλα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A4%CF%81%CE%B9%CE%BA%CE%AC%CE%BB%CF%89%CE%BD%20%CE%A4%CF%81%CE%AF%CE%BA%CE%B1%CE%BB%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Google Maps: https://www.google.gr/maps/place/%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C+%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF+%CE%A4%CF%81%CE%B9%CE%BA%CE%AC%CE%BB%CF%89%CE%BD/@39.5673968,21.7740112,17z",
+    "lat": 39.5673968,
+    "lon": 21.7740112,
+    "exact_coords": true
+  },
+  {
+    "id": 51,
+    "name": "Κολυμβητικός Όμιλος Ορεστιάδας",
+    "city": "Ορεστιάδα",
+    "region": "Ανατολική Μακεδονία & Θράκη",
+    "subregion": "ΑΜΘ — Ορεστιάδα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.facebook.com/%CE%9A%CE%9F%CE%9B%CE%A5%CE%9C%CE%92%CE%97%CE%A4%CE%99%CE%9A%CE%9F%CE%A3-%CE%9F%CE%9C%CE%99%CE%9B%CE%9F%CE%A3-%CE%9D%CE%9F%CE%A1%CE%95%CE%A3%CE%A4%CE%99%CE%91%CE%94%CE%91%CE%A3-%CE%9D%CE%97%CE%A1%CE%95%CE%91%CE%A3-165468110152503/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%B9%CE%BA%CF%8C%CF%82%20%CE%8C%CE%BC%CE%B9%CE%BB%CE%BF%CF%82%20%CE%9F%CF%81%CE%B5%CF%83%CF%84%CE%B9%CE%AC%CE%B4%CE%B1%CF%82%20%CE%9F%CF%81%CE%B5%CF%83%CF%84%CE%B9%CE%AC%CE%B4%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Ορεστιάδα",
+    "lat": 41.5036,
+    "lon": 26.2669,
+    "exact_coords": true
+  },
+  {
+    "id": 52,
+    "name": "Κολυμβητήριο Σύρου",
+    "city": "Σύρος",
+    "region": "Νησιά Αιγαίου & Ιονίου",
+    "subregion": "Νησιά — Σύρος",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://nosyrou.gr/category/kolimvisi/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A3%CF%8D%CF%81%CE%BF%CF%85%20%CE%A3%CF%8D%CF%81%CE%BF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "ΝΟ Σύρου",
+    "lat": 37.4446,
+    "lon": 24.9429,
+    "exact_coords": true
+  },
+  {
+    "id": 53,
+    "name": "Κολυμβητήριο Ρόδου",
+    "city": "Ρόδος",
+    "region": "Νησιά Αιγαίου & Ιονίου",
+    "subregion": "Νησιά — Ρόδος",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.rhodes.gr/touristikos-odigos/athlitikos-tourismos/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A1%CF%8C%CE%B4%CE%BF%CF%85%20%CE%A1%CF%8C%CE%B4%CE%BF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Ρόδος",
+    "lat": 36.4349,
+    "lon": 28.2176,
+    "exact_coords": true
+  },
+  {
+    "id": 54,
+    "name": "Κλειστό Κολυμβητήριο Κέρκυρας",
+    "city": "Κέρκυρα",
+    "region": "Νησιά Αιγαίου & Ιονίου",
+    "subregion": "Νησιά — Κέρκυρα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.sindetiras.gr/neo/naok-mathimata-kolymvisis-amp-ydatosfairisis-sto-kleisto-kolymvitirio-kerkyras/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BB%CE%B5%CE%B9%CF%83%CF%84%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9A%CE%AD%CF%81%CE%BA%CF%85%CF%81%CE%B1%CF%82%20%CE%9A%CE%AD%CF%81%CE%BA%CF%85%CF%81%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Κέρκυρα",
+    "lat": 39.6243,
+    "lon": 19.9217,
+    "exact_coords": true
+  },
+  {
+    "id": 55,
+    "name": "Κολυμβητήριο Μυτιλήνης",
+    "city": "Μυτιλήνη",
+    "region": "Νησιά Αιγαίου & Ιονίου",
+    "subregion": "Νησιά — Μυτιλήνη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9C%CF%85%CF%84%CE%B9%CE%BB%CE%AE%CE%BD%CE%B7%CF%82%20%CE%9C%CF%85%CF%84%CE%B9%CE%BB%CE%AE%CE%BD%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Μυτιλήνη",
+    "lat": 39.1104,
+    "lon": 26.5557,
+    "exact_coords": true
+  },
+  {
+    "id": 56,
+    "name": "Δημοτικό Κολυμβητήριο Αργοστολίου",
+    "city": "Αργοστόλι",
+    "region": "Νησιά Αιγαίου & Ιονίου",
+    "subregion": "Νησιά — Αργοστόλι",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://ekefalonia.gr/ores-leitourgias-tou-kolymvitiriou-argostoliou-gia-to-koino/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%91%CF%81%CE%B3%CE%BF%CF%83%CF%84%CE%BF%CE%BB%CE%AF%CE%BF%CF%85%20%CE%91%CF%81%CE%B3%CE%BF%CF%83%CF%84%CF%8C%CE%BB%CE%B9%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Αργοστόλι Κεφαλονιάς",
+    "lat": 38.1811,
+    "lon": 20.489,
+    "exact_coords": true
+  },
+  {
+    "id": 57,
+    "name": "Κολυμβητήριο Ρεθύμνου",
+    "city": "Ρέθυμνο",
+    "region": "Κρήτη",
+    "subregion": "Κρήτη — Ρέθυμνο",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "http://nox.gr/proponisis-sto-rethimno-gia-tous-athlites-tou-n-o-ch/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A1%CE%B5%CE%B8%CF%8D%CE%BC%CE%BD%CE%BF%CF%85%20%CE%A1%CE%AD%CE%B8%CF%85%CE%BC%CE%BD%CE%BF%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Ρέθυμνο",
+    "lat": 35.3664,
+    "lon": 24.4822,
+    "exact_coords": true
+  },
+  {
+    "id": 58,
+    "name": "Κολυμβητήριο Χανίων",
+    "city": "Χανιά",
+    "region": "Κρήτη",
+    "subregion": "Κρήτη — Χανιά",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.zarpanews.gr/xekinise-to-programma-ekmathisis-kolymvisis-sto-kolymvitirio-chanion/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A7%CE%B1%CE%BD%CE%AF%CF%89%CE%BD%20%CE%A7%CE%B1%CE%BD%CE%B9%CE%AC%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Χανιά",
+    "lat": 35.5138,
+    "lon": 24.018,
+    "exact_coords": true
+  },
+  {
+    "id": 59,
+    "name": "Κολυμβητήριο Αγίου Νικολάου",
+    "city": "Άγιος Νικόλαος",
+    "region": "Κρήτη",
+    "subregion": "Κρήτη — Άγιος Νικόλαος",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://el-gr.facebook.com/NautikosOmilosAgiouNikolaou/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%91%CE%B3%CE%AF%CE%BF%CF%85%20%CE%9D%CE%B9%CE%BA%CE%BF%CE%BB%CE%AC%CE%BF%CF%85%20%CE%86%CE%B3%CE%B9%CE%BF%CF%82%20%CE%9D%CE%B9%CE%BA%CF%8C%CE%BB%CE%B1%CE%BF%CF%82%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Άγιος Νικόλαος Κρήτης",
+    "lat": 35.1911,
+    "lon": 25.7153,
+    "exact_coords": true
+  },
+  {
+    "id": 60,
+    "name": "Κολυμβητήριο Ιεράπετρας",
+    "city": "Ιεράπετρα",
+    "region": "Κρήτη",
+    "subregion": "Κρήτη — Ιεράπετρα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://el-gr.facebook.com/aquaticsierapetra/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%99%CE%B5%CF%81%CE%AC%CF%80%CE%B5%CF%84%CF%81%CE%B1%CF%82%20%CE%99%CE%B5%CF%81%CE%AC%CF%80%CE%B5%CF%84%CF%81%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Ιεράπετρα",
+    "lat": 35.01,
+    "lon": 25.7367,
+    "exact_coords": true
+  },
+  {
+    "id": 61,
+    "name": "Κολυμβητήριο Σητείας",
+    "city": "Σητεία",
+    "region": "Κρήτη",
+    "subregion": "Κρήτη — Σητεία",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A3%CE%B7%CF%84%CE%B5%CE%AF%CE%B1%CF%82%20%CE%A3%CE%B7%CF%84%CE%B5%CE%AF%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Σητεία",
+    "lat": 35.2072,
+    "lon": 26.1044,
+    "exact_coords": true
+  },
+  {
+    "id": 62,
+    "name": "Δημοτικό Κολυμβητήριο Ηρακλείου (Παγκρήτιο)",
+    "city": "Ηράκλειο",
+    "region": "Κρήτη",
+    "subregion": "Κρήτη — Ηράκλειο",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.athlespot.com/kolymvhthria-hrakleio-krhths/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%97%CF%81%CE%B1%CE%BA%CE%BB%CE%B5%CE%AF%CE%BF%CF%85%20%28%CE%A0%CE%B1%CE%B3%CE%BA%CF%81%CE%AE%CF%84%CE%B9%CE%BF%29%20%CE%97%CF%81%CE%AC%CE%BA%CE%BB%CE%B5%CE%B9%CE%BF%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Ηράκλειο Κρήτης",
+    "lat": 35.3358,
+    "lon": 25.0864,
+    "exact_coords": true
+  },
+  {
+    "id": 63,
+    "name": "Κολυμβητήρια Αττικής (Επιλογές)",
+    "city": "Αττική",
+    "region": "Αττική",
+    "subregion": "Αττική — Γενική / Υπόλοιπη",
+    "category": "Κολυμβητήριο",
+    "source_type": "Αρχείο χρήστη (κολυμβ.docx)",
+    "source_link": "https://www.athlespot.com/dir/kolymvhthria-attiki/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%B1%20%CE%91%CF%84%CF%84%CE%B9%CE%BA%CE%AE%CF%82%20%28%CE%95%CF%80%CE%B9%CE%BB%CE%BF%CE%B3%CE%AD%CF%82%29%20%CE%91%CF%84%CF%84%CE%B9%CE%BA%CE%AE%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Αττική",
+    "lat": 37.9838,
+    "lon": 23.7275,
+    "exact_coords": false
+  },
+  {
+    "id": 64,
+    "name": "ΟΑΚΑ — Κολυμβητικές Εγκαταστάσεις",
+    "city": "Μαρούσι / Αθήνα",
+    "region": "Αττική",
+    "subregion": "Αττική — Βόρειος Τομέας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Επιπλέον προσθήκη",
+    "source_link": "https://oaka.gr/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9F%CE%91%CE%9A%CE%91%20%E2%80%94%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%B9%CE%BA%CE%AD%CF%82%20%CE%95%CE%B3%CE%BA%CE%B1%CF%84%CE%B1%CF%83%CF%84%CE%AC%CF%83%CE%B5%CE%B9%CF%82%20%CE%9C%CE%B1%CF%81%CE%BF%CF%8D%CF%83%CE%B9%20/%20%CE%91%CE%B8%CE%AE%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Μαρούσι Αθήνα",
+    "lat": 38.0375,
+    "lon": 23.7844,
+    "exact_coords": true
+  },
+  {
+    "id": 65,
+    "name": "Εθνικό Κολυμβητήριο Γουδή",
+    "city": "Αθήνα",
+    "region": "Αττική",
+    "subregion": "Αττική — Κεντρικός / Ανατολικός Τομέας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Επιπλέον προσθήκη",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%95%CE%B8%CE%BD%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%93%CE%BF%CF%85%CE%B4%CE%AE%20%CE%91%CE%B8%CE%AE%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Γουδή Αθήνα",
+    "lat": 37.9886,
+    "lon": 23.7656,
+    "exact_coords": true
+  },
+  {
+    "id": 66,
+    "name": "Κολυμβητήριο Νέας Σμύρνης",
+    "city": "Νέα Σμύρνη / Αθήνα",
+    "region": "Αττική",
+    "subregion": "Αττική — Νότιος Τομέας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Επιπλέον προσθήκη",
+    "source_link": "https://www.neasmyrni.gr/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9D%CE%AD%CE%B1%CF%82%20%CE%A3%CE%BC%CF%8D%CF%81%CE%BD%CE%B7%CF%82%20%CE%9D%CE%AD%CE%B1%20%CE%A3%CE%BC%CF%8D%CF%81%CE%BD%CE%B7%20/%20%CE%91%CE%B8%CE%AE%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Νέας Σμύρνης",
+    "lat": 37.9456,
+    "lon": 23.7117,
+    "exact_coords": true
+  },
+  {
+    "id": 67,
+    "name": "Κολυμβητήριο Παλαιού Φαλήρου",
+    "city": "Παλαιό Φάληρο / Αθήνα",
+    "region": "Αττική",
+    "subregion": "Αττική — Νότιος Τομέας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Επιπλέον προσθήκη",
+    "source_link": "https://www.palaiofaliro.gr/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A0%CE%B1%CE%BB%CE%B1%CE%B9%CE%BF%CF%8D%20%CE%A6%CE%B1%CE%BB%CE%AE%CF%81%CE%BF%CF%85%20%CE%A0%CE%B1%CE%BB%CE%B1%CE%B9%CF%8C%20%CE%A6%CE%AC%CE%BB%CE%B7%CF%81%CE%BF%20/%20%CE%91%CE%B8%CE%AE%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Παλαιού Φαλήρου",
+    "lat": 37.9317,
+    "lon": 23.7003,
+    "exact_coords": true
+  },
+  {
+    "id": 68,
+    "name": "Κολυμβητήριο Περιστερίου",
+    "city": "Περιστέρι / Αθήνα",
+    "region": "Αττική",
+    "subregion": "Αττική — Δυτικός Τομέας",
+    "category": "Κολυμβητήριο",
+    "source_type": "Επιπλέον προσθήκη",
+    "source_link": "https://www.peristeri.gr/",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%A0%CE%B5%CF%81%CE%B9%CF%83%CF%84%CE%B5%CF%81%CE%AF%CE%BF%CF%85%20%CE%A0%CE%B5%CF%81%CE%B9%CF%83%CF%84%CE%AD%CF%81%CE%B9%20/%20%CE%91%CE%B8%CE%AE%CE%BD%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Περιστερίου",
+    "lat": 38.0156,
+    "lon": 23.6914,
+    "exact_coords": true
+  },
+  {
+    "id": 69,
+    "name": "Κολυμβητήριο «Α. Πεπανός» Πάτρας",
+    "city": "Πάτρα",
+    "region": "Δυτική Ελλάδα & Πελοπόννησος",
+    "subregion": "Δυτική Ελλάδα / Πελοπόννησος — Πάτρα",
+    "category": "Κολυμβητήριο",
+    "source_type": "Επιπλέον προσθήκη",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%C2%AB%CE%91.%20%CE%A0%CE%B5%CF%80%CE%B1%CE%BD%CF%8C%CF%82%C2%BB%20%CE%A0%CE%AC%CF%84%CF%81%CE%B1%CF%82%20%CE%A0%CE%AC%CF%84%CF%81%CE%B1%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Πάτρα",
+    "lat": 38.2466,
+    "lon": 21.7346,
+    "exact_coords": true
+  },
+  {
+    "id": 70,
+    "name": "Δημοτικό Κολυμβητήριο Νεάπολης Θεσσαλονίκης",
+    "city": "Νεάπολη / Θεσσαλονίκη",
+    "region": "Κεντρική Μακεδονία",
+    "subregion": "Κεντρική Μακεδονία — Π.Ε. Θεσσαλονίκης",
+    "category": "Κολυμβητήριο",
+    "source_type": "Επιπλέον προσθήκη",
+    "source_link": "",
+    "google_maps_link": "https://www.google.com/maps/search/?api=1&query=%CE%94%CE%B7%CE%BC%CE%BF%CF%84%CE%B9%CE%BA%CF%8C%20%CE%9A%CE%BF%CE%BB%CF%85%CE%BC%CE%B2%CE%B7%CF%84%CE%AE%CF%81%CE%B9%CE%BF%20%CE%9D%CE%B5%CE%AC%CF%80%CE%BF%CE%BB%CE%B7%CF%82%20%CE%98%CE%B5%CF%83%CF%83%CE%B1%CE%BB%CE%BF%CE%BD%CE%AF%CE%BA%CE%B7%CF%82%20%CE%9D%CE%B5%CE%AC%CF%80%CE%BF%CE%BB%CE%B7%20/%20%CE%98%CE%B5%CF%83%CF%83%CE%B1%CE%BB%CE%BF%CE%BD%CE%AF%CE%BA%CE%B7%20%CE%95%CE%BB%CE%BB%CE%AC%CE%B4%CE%B1",
+    "notes": "Δήμος Νεάπολης-Συκεών",
+    "lat": 40.6542,
+    "lon": 22.9336,
+    "exact_coords": true
+  }
+];
+
+    const FAV_STORAGE_KEY = "kolymvitiria_elladas_favs_v1";
+    let allPools = POOLS_DATA;
+    let favorites = new Set(JSON.parse(localStorage.getItem(FAV_STORAGE_KEY) || "[]"));
+    let onlyFavorites = false;
+
+    const map = L.map("map").setView([38.5, 23.5], 6);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    const markersLayer = L.layerGroup().addTo(map);
+    const markerById = new Map();
+
+    function saveFavorites() {
+      localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify([...favorites]));
+      document.getElementById("favCount").textContent = favorites.size;
+    }
+
+    function toggleFavorite(id) {
+      if (favorites.has(id)) {
+        favorites.delete(id);
+      } else {
+        favorites.add(id);
+      }
+      saveFavorites();
+      render();
+    }
+
+    function populateSubregions() {
+      const selectedRegion = document.getElementById("regionFilter").value;
+      const subSelect = document.getElementById("subregionFilter");
+      const currentSub = subSelect.value;
+
+      const poolSubset = selectedRegion === "ALL"
+        ? allPools
+        : allPools.filter((p) => p.region === selectedRegion);
+
+      const subregions = [...new Set(poolSubset.map((p) => p.subregion))].sort((a, b) => a.localeCompare(b, "el"));
+      subSelect.innerHTML = '<option value="ALL">Όλες οι υποπεριοχές</option>';
+      subregions.forEach((sr) => {
+        const opt = document.createElement("option");
+        opt.value = sr;
+        opt.textContent = sr;
+        subSelect.appendChild(opt);
+      });
+
+      if ([...subSelect.options].some((o) => o.value === currentSub)) {
+        subSelect.value = currentSub;
+      } else {
+        subSelect.value = "ALL";
+      }
+    }
+
+    function getFilteredPools() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const region = document.getElementById("regionFilter").value;
+      const subregion = document.getElementById("subregionFilter").value;
+      const category = document.getElementById("categoryFilter").value;
+
+      return allPools.filter((item) => {
+        if (onlyFavorites && !favorites.has(item.id)) return false;
+        if (region !== "ALL" && item.region !== region) return false;
+        if (subregion !== "ALL" && item.subregion !== subregion) return false;
+        if (category !== "ALL" && item.category !== category) return false;
+        if (q) {
+          const hay = `${item.name} ${item.city} ${item.region} ${item.subregion} ${item.notes} ${item.category}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function render() {
+      const filtered = getFilteredPools();
+      document.getElementById("statsBar").textContent =
+        `Εμφανίζονται ${filtered.length} από ${allPools.length} εγγραφές`;
+
+      const listEl = document.getElementById("resultsList");
+      listEl.innerHTML = "";
+      markersLayer.clearLayers();
+      markerById.clear();
+
+      const bounds = [];
+
+      filtered.forEach((item) => {
+        const isFav = favorites.has(item.id);
+        const approxBadge = item.exact_coords ? "" : " · <em>κεντρική/γενική ένδειξη</em>";
+
+        const popupHtml = `
+          <div style="min-width:210px">
+            <strong>${escapeHtml(item.name)}</strong><br/>
+            <small>${escapeHtml(item.city)} (${escapeHtml(item.subregion)})${approxBadge}</small><br/>
+            <small>Κατηγορία: ${escapeHtml(item.category)}</small>
+            ${item.notes ? `<p style="margin:6px 0;font-size:12px;">${escapeHtml(item.notes)}</p>` : ""}
+            <div style="margin-top:6px;display:flex;gap:10px;font-size:12px;">
+              <a href="${escapeHtml(item.google_maps_link)}" target="_blank" rel="noopener noreferrer">Google Maps (αξιολογήσεις/φωτο)</a>
+              ${item.source_link ? `<a href="${escapeHtml(item.source_link)}" target="_blank" rel="noopener noreferrer">Πηγή</a>` : ""}
+            </div>
+          </div>
+        `;
+
+        const marker = L.marker([item.lat, item.lon]).bindPopup(popupHtml);
+        marker.addTo(markersLayer);
+        markerById.set(item.id, marker);
+        bounds.push([item.lat, item.lon]);
+
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="card-top">
+            <div class="card-title" data-id="${item.id}">${escapeHtml(item.name)}</div>
+            <button class="star-btn ${isFav ? "starred" : ""}" data-fav="${item.id}" title="Αγαπημένο">★</button>
+          </div>
+          <div class="meta">${escapeHtml(item.city)} · ${escapeHtml(item.subregion)} · ${escapeHtml(item.category)}</div>
+          ${item.notes ? `<div class="notes">${escapeHtml(item.notes)}</div>` : ""}
+          <div class="card-links">
+            <a href="${escapeHtml(item.google_maps_link)}" target="_blank" rel="noopener noreferrer">Google Maps</a>
+            ${item.source_link ? `<a href="${escapeHtml(item.source_link)}" target="_blank" rel="noopener noreferrer">Ιστοσελίδα / Πηγή</a>` : ""}
+          </div>
+        `;
+
+        card.querySelector(".card-title").addEventListener("click", () => {
+          map.setView([item.lat, item.lon], 13);
+          marker.openPopup();
+        });
+        card.querySelector(".star-btn").addEventListener("click", (e) => {
+          e.stopPropagation();
+          toggleFavorite(item.id);
+        });
+
+        listEl.appendChild(card);
+      });
+
+      if (bounds.length > 0) {
+        map.fitBounds(bounds, { padding: [30, 30], maxZoom: 12 });
+      }
+    }
+
+    function downloadFile(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportGeoJson() {
+      const items = getFilteredPools();
+      const geojson = {
+        type: "FeatureCollection",
+        features: items.map((item) => ({
+          type: "Feature",
+          geometry: {
+            type: "Point",
+            coordinates: [item.lon, item.lat]
+          },
+          properties: {
+            id: item.id,
+            name: item.name,
+            city: item.city,
+            region: item.region,
+            subregion: item.subregion,
+            category: item.category,
+            source_type: item.source_type,
+            source_link: item.source_link,
+            google_maps_link: item.google_maps_link,
+            notes: item.notes,
+            favorite: favorites.has(item.id),
+            exact_coords: item.exact_coords
+          }
+        }))
+      };
+      downloadFile(JSON.stringify(geojson, null, 2), "kolymvitiria_elladas.geojson", "application/geo+json;charset=utf-8");
+    }
+
+    function xmlEsc(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    }
+
+    function exportKml() {
+      const items = getFilteredPools();
+      const placemarks = items.map((item) => `
+    <Placemark>
+      <name>${xmlEsc(item.name)}</name>
+      <description>${xmlEsc(`${item.city} (${item.subregion}) | ${item.category} | ${item.notes} | Google Maps: ${item.google_maps_link}`)}</description>
+      <Point>
+        <coordinates>${item.lon},${item.lat},0</coordinates>
+      </Point>
+    </Placemark>`).join("\n");
+
+      const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Κολυμβητήρια Ελλάδας</name>${placemarks}
+  </Document>
+</kml>`;
+      downloadFile(kml, "kolymvitiria_elladas.kml", "application/vnd.google-earth.kml+xml;charset=utf-8");
+    }
+
+    function init() {
+      saveFavorites();
+
+      const regions = [...new Set(allPools.map((p) => p.region))].sort((a, b) => a.localeCompare(b, "el"));
+      const regionSelect = document.getElementById("regionFilter");
+      regions.forEach((r) => {
+        const opt = document.createElement("option");
+        opt.value = r;
+        opt.textContent = r;
+        regionSelect.appendChild(opt);
+      });
+
+      populateSubregions();
+
+      const categories = [...new Set(allPools.map((p) => p.category))].sort((a, b) => a.localeCompare(b, "el"));
+      const catSelect = document.getElementById("categoryFilter");
+      categories.forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        catSelect.appendChild(opt);
+      });
+
+      document.getElementById("searchInput").addEventListener("input", render);
+      regionSelect.addEventListener("change", () => {
+        populateSubregions();
+        render();
+      });
+      document.getElementById("subregionFilter").addEventListener("change", render);
+      catSelect.addEventListener("change", render);
+
+      const favBtn = document.getElementById("favToggleBtn");
+      favBtn.addEventListener("click", () => {
+        onlyFavorites = !onlyFavorites;
+        favBtn.classList.toggle("active-fav", onlyFavorites);
+        render();
+      });
+
+      document.getElementById("exportGeoJsonBtn").addEventListener("click", exportGeoJson);
+      document.getElementById("exportKmlBtn").addEventListener("click", exportKml);
+
+      render();
+    }
+
+    init();
+  </script>
+</body>
+</html>
